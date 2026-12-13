@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CircleAction — Small Circle Check-Ins & Help</title>
+  <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #7c3aed;
+      --accent-2: #10b981;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 680px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #2e1065; color: #ddd6fe; border: 1px solid #5b21b6; }
+    button { cursor: pointer; border: none; border-radius: 8px; padding: 9px 14px; font-weight: 600; color: #fff; background: var(--accent); }
+    button.secondary { background: #334155; color: var(--text); }
+    button.success { background: var(--accent-2); color: #052e16; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+    input, select, textarea { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: var(--text); margin-top: 6px; margin-bottom: 10px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .post-type { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; padding: 2px 8px; border-radius: 6px; background: #0f172a; color: #cbd5e1; }
+    .status-log { font-size: 12px; color: #a7f3d0; background: #064e3b; padding: 8px 10px; border-radius: 8px; margin-bottom: 12px; display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="topbar">
+      <div>
+        <h2 style="margin:0;">CircleAction</h2>
+        <div class="muted">Small-circle check-ins, quick help & appreciation</div>
+      </div>
+      <div class="row">
+        <span id="envBadge" class="badge">Checking Pi SDK...</span>
+        <button id="authBtn" onclick="signInWithPi()">Sign in with Pi</button>
+      </div>
+    </div>
+
+    <div id="statusLog" class="status-log"></div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;">
+        <div style="flex:1; min-width:200px;">
+          <label class="muted">Active Circle</label>
+          <select id="circleSelect" onchange="renderPosts()">
+            <option value="builders">Weekend Builders Circle (Demo)</option>
+            <option value="study">Daily Habit & Focus Circle (Demo)</option>
+          </select>
+        </div>
+        <div style="min-width:160px;">
+          <div class="muted">Signed-in User</div>
+          <div id="userDisplay" style="font-weight:600; margin-top:8px;">Guest / Demo Mode</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px 0;">New Circle Action</h3>
+      <label class="muted">Action Type</label>
+      <select id="postType">
+        <option value="Check-In">Daily / Weekly Check-In</option>
+        <option value="Quick Help">Quick Help / Feedback Request</option>
+        <option value="Mini-Challenge">7-Day Mini-Challenge</option>
+      </select>
+      <label class="muted">What is your update or ask?</label>
+      <textarea id="postText" rows="2" placeholder="e.g., Finished login screen today; need quick feedback on onboarding copy."></textarea>
+      <button onclick="addPost()">Post to Circle</button>
+    </div>
+
+    <div id="postsList"></div>
+  </div>
+
+  <script>
+    const Pi = window.Pi;
+    let currentUser = null;
+
+    if (Pi) {
+      Pi.init({ version: "2.0", sandbox: true });
+      document.getElementById("envBadge").textContent = "Pi SDK v2.0 Loaded";
+    } else {
+      document.getElementById("envBadge").textContent = "Browser Preview (No Pi SDK)";
+    }
+
+    const postsByCircle = {
+      builders: [
+        { id: 1, author: "@aarav_pi", type: "Check-In", text: "Set up Pi sign-in flow today. Next step: testing payment confirmation screen.", replies: 2 },
+        { id: 2, author: "@meera_dev", type: "Quick Help", text: "Looking for 2 peers to test a 3-minute demo flow and share rough feedback.", replies: 1 }
+      ],
+      study: [
+        { id: 3, author: "@kabir_note", type: "Mini-Challenge", text: "Day 3 of 25-minute morning focus sprint before checking messages.", replies: 4 }
+      ]
+    };
+
+    function showLog(msg) {
+      const el = document.getElementById("statusLog");
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    function onIncompletePaymentFound(payment) {
+      showLog("Incomplete payment found (ID: " + (payment.identifier || "N/A") + "). Verify on your backend.");
+    }
+
+    async function signInWithPi() {
+      if (!Pi) {
+        currentUser = { username: "demo_pioneer" };
+        document.getElementById("userDisplay").textContent = "@" + currentUser.username + " (Preview)";
+        showLog("Running outside Pi Browser — preview user activated.");
+        return;
+      }
+      try {
+        const scopes = ["username", "payments"];
+        const auth = await Pi.authenticate(scopes, onIncompletePaymentFound);
+        currentUser = auth.user;
+        document.getElementById("userDisplay").textContent = "@" + currentUser.username;
+        showLog("Signed in with Pi as @" + currentUser.username);
+      } catch (err) {
+        showLog("Pi sign-in cancelled or failed: " + (err.message || err));
+      }
+    }
+
+    function addPost() {
+      const circle = document.getElementById("circleSelect").value;
+      const type = document.getElementById("postType").value;
+      const text = document.getElementById("postText").value.trim();
+      if (!text) return;
+
+      const author = currentUser && currentUser.username ? "@" + currentUser.username : "@guest_user";
+      postsByCircle[circle].unshift({
+        id: Date.now(),
+        author,
+        type,
+        text,
+        replies: 0
+      });
+      document.getElementById("postText").value = "";
+      renderPosts();
+      showLog("Added " + type + " to circle.");
+    }
+
+    async function sendAppreciation(postId, author) {
+      const amount = 1;
+      if (!Pi) {
+        showLog("Preview mode: Would initiate " + amount + " Pi appreciation to " + author + " after confirmation.");
+        return;
+      }
+      if (!currentUser) {
+        await signInWithPi();
+      }
+      try {
+        await Pi.createPayment(
+          {
+            amount,
+            memo: "CircleAction appreciation for " + author + " (#" + postId + ")",
+            metadata: { postId, recipient: author, app: "CircleAction" }
+          },
+          {
+            onReadyForServerApproval: function(paymentId) {
+              showLog("Server approval step needed for paymentId: " + paymentId);
+            },
+            onReadyForServerCompletion: function(paymentId, txid) {
+              showLog("Payment completed! txid: " + txid + " (verify on your server).");
+            },
+            onCancel: function(paymentId) {
+              showLog("Payment cancelled by user.");
+            },
+            onError: function(error, payment) {
+              showLog("Payment error: " + (error.message || error));
+            }
+          }
+        );
+      } catch (err) {
+        showLog("Could not start payment: " + (err.message || err));
+      }
+    }
+
+    function renderPosts() {
+      const circle = document.getElementById("circleSelect").value;
+      const container = document.getElementById("postsList");
+      const list = postsByCircle[circle] || [];
+      container.innerHTML = list.map(p => `
+        <div class="card">
+          <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+            <span style="font-weight:600;">${p.author}</span>
+            <span class="post-type">${p.type}</span>
+          </div>
+          <p style="margin:6px 0 10px 0; line-height:1.45;">${p.text}</p>
+          <div class="row" style="justify-content:space-between;">
+            <span class="muted">${p.replies} replies</span>
+            <button class="success" onclick="sendAppreciation(${p.id}, '${p.author}')">Appreciate (1 Pi)</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    renderPosts();
+  </script>
+</body>
+</html>
